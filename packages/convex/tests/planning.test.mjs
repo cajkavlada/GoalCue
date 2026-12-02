@@ -152,6 +152,7 @@ test("Day, Week and Month share creation drawers and date controls that preserve
     ChevronLeft: "ChevronLeft",
     ChevronRight: "ChevronRight",
     Plus: "Plus",
+    CalendarRefresh: "CalendarRefresh",
   });
   for (const [view, previous, next] of [
     ["day", "2026-11-16", "2026-11-18"],
@@ -6052,7 +6053,7 @@ test("The Day warning distinguishes stale and failed Sources while disconnect co
     {
       _id: "source",
       title: "Personal",
-      lastSuccessAt: Date.now() - 7 * 60_000,
+      lastSuccessAt: Date.now() - 31 * 60_000,
     },
   ];
   let nodes = featureNodes(render({ compact: true }));
@@ -7584,4 +7585,57 @@ test("Retained calendar Events can only be deleted after their owned Source disc
     ),
     false
   );
+});
+
+test("Unchanged calendar snapshots skip event writes and planning reads", async () => {
+  const f = await calendarFixture();
+  const ctx = f.context("alice");
+  await calendars.applyRefresh._handler(ctx, f.snapshot);
+  const writes = [];
+  const patch = f.db.patch;
+  f.db.patch = async (id, values) => {
+    writes.push(id);
+    await patch(id, values);
+  };
+  const before = f.reads.collected;
+  await calendars.applyRefresh._handler(ctx, f.snapshot);
+  assert.deepEqual(writes, [f.sourceId]);
+  assert.equal(f.reads.collected - before, 1);
+  await calendars.applyRefresh._handler(ctx, { ...f.snapshot, events: [] });
+  writes.length = 0;
+  await calendars.applyRefresh._handler(ctx, { ...f.snapshot, events: [] });
+  assert.deepEqual(writes, [f.sourceId]);
+});
+
+test("Navigation refresh is scoped to the current user, throttled and manually overridable", async () => {
+  const f = await calendarFixture();
+  const ctx = f.context("alice");
+  const scheduled = [];
+  ctx.scheduler.runAfter = async (_, fn, args) => scheduled.push(args);
+  await f.db.insert("calendarSources", {
+    ...(await f.db.get(f.sourceId)),
+    userId: "bob",
+  });
+  await calendars.refreshDue._handler(ctx, {});
+  assert.deepEqual(scheduled, [{ sourceId: f.sourceId, onlyIfStale: true }]);
+  await calendars.claimRefresh._handler(ctx, scheduled[0]);
+  assert.equal(await calendars.claimRefresh._handler(ctx, scheduled[0]), null);
+  await f.db.patch(f.sourceId, { refreshingUntil: undefined });
+  scheduled.length = 0;
+  await calendars.refreshDue._handler(ctx, {});
+  assert.equal(scheduled.length, 0);
+  assert.equal(
+    await calendars.claimRefresh._handler(ctx, {
+      sourceId: f.sourceId,
+      onlyIfStale: true,
+    }),
+    null
+  );
+  await calendars.refreshDue._handler(ctx, { force: true });
+  assert.deepEqual(scheduled, [{ sourceId: f.sourceId, onlyIfStale: false }]);
+  await f.db.patch(f.sourceId, { lastAttemptAt: Date.now() - 30 * 60_000 });
+  scheduled.length = 0;
+  await calendars.refreshDue._handler(ctx, {});
+  assert.equal(scheduled.length, 1);
+  assert.ok(await calendars.claimRefresh._handler(ctx, scheduled[0]));
 });

@@ -208,10 +208,14 @@ async function assertActive(
 }
 
 export const refresh = internalAction({
-  args: { sourceId: v.id("calendarSources") },
-  handler: async (ctx, { sourceId }) => {
+  args: {
+    sourceId: v.id("calendarSources"),
+    onlyIfStale: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { sourceId, onlyIfStale }) => {
     const source = await ctx.runMutation(internal.calendars.claimRefresh, {
       sourceId,
+      onlyIfStale,
     });
     if (!source) return;
     const { generation } = source;

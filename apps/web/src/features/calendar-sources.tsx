@@ -63,7 +63,7 @@ export function CalendarSources({ compact = false }: { compact?: boolean }) {
   });
   const sources = data.sources.filter((s) => s.disconnectedAt === undefined);
   const stale = sources.filter(
-    (s) => s.error || !s.lastSuccessAt || now - s.lastSuccessAt > 6 * 60_000
+    (s) => s.error || !s.lastSuccessAt || now - s.lastSuccessAt > 30 * 60_000
   );
   if (compact)
     return stale.length ? (
@@ -145,7 +145,7 @@ export function CalendarSources({ compact = false }: { compact?: boolean }) {
             </p>
           ) : (
             (!source.lastSuccessAt ||
-              now - source.lastSuccessAt > 6 * 60_000) && (
+              now - source.lastSuccessAt > 30 * 60_000) && (
               <p role="status">{m.calendar_stale()}</p>
             )
           )}
@@ -293,5 +293,30 @@ function CalendarGrant({
         <p role="alert">{select.error?.message ?? disconnect.error?.message}</p>
       )}
     </fieldset>
+  );
+}
+
+export function CalendarRefresh({ navigationKey }: { navigationKey: string }) {
+  const { data } = useSuspenseQuery(convexQuery(api.calendars.list, {}));
+  const { mutate, isPending, isError, error } = useMutation({
+    mutationFn: useConvexMutation(api.calendars.refreshDue),
+  });
+  useEffect(() => {
+    mutate({});
+  }, [navigationKey, mutate]);
+  const sources = data.sources.filter((s) => s.disconnectedAt === undefined);
+  if (!sources.length) return null;
+  const refreshing = sources.some((s) => (s.refreshingUntil ?? 0) > Date.now());
+  return (
+    <>
+      <Button
+        variant="outline"
+        disabled={isPending || refreshing}
+        onClick={() => mutate({ force: true })}
+      >
+        {refreshing ? m.calendar_refreshing() : m.calendar_refresh()}
+      </Button>
+      {isError && <p role="alert">{error.message}</p>}
+    </>
   );
 }

@@ -235,13 +235,19 @@ export const disconnect = authedMutation({
 });
 
 export const claimRefresh = internalMutation({
-  args: { sourceId: v.id("calendarSources") },
-  handler: async (ctx, { sourceId }) => {
+  args: {
+    sourceId: v.id("calendarSources"),
+    onlyIfStale: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { sourceId, onlyIfStale }) => {
     const source = await ctx.db.get(sourceId);
     if (
       !source ||
       source.disconnectedAt !== undefined ||
-      (source.refreshingUntil ?? 0) > Date.now()
+      (source.refreshingUntil ?? 0) > Date.now() ||
+      (onlyIfStale &&
+        source.lastAttemptAt !== undefined &&
+        source.lastAttemptAt > Date.now() - 30 * 60_000)
     )
       return null;
     const grant = await ctx.db.get(source.grantId);
@@ -292,6 +298,7 @@ export const applyRefresh = internalMutation({
       .query("fixedEvents")
       .withIndex("by_source", (q) => q.eq("sourceId", sourceId))
       .collect();
+    let changed = false;
     const seen = new Set<string>();
     for (const event of events) {
       if (
@@ -321,8 +328,19 @@ export const applyRefresh = internalMutation({
         sourceAccess: source.access,
         deletedAt: undefined,
       };
-      if (existing) await ctx.db.patch(existing._id, values);
-      else
+      if (existing) {
+        if (
+          Object.entries(values).some(
+            ([key, value]) =>
+              JSON.stringify(existing[key as keyof typeof existing]) !==
+              JSON.stringify(value)
+          )
+        ) {
+          await ctx.db.patch(existing._id, values);
+          changed = true;
+        }
+      } else {
+        changed = true;
         await ctx.db.insert("fixedEvents", {
           ...values,
           userId: source.userId,
@@ -330,6 +348,7 @@ export const applyRefresh = internalMutation({
           attention: "focused",
           attentionUncertain: true,
         });
+      }
     }
     for (const event of previous) {
       const cancelled = cancelledIds.includes(event.sourceEventId!);
@@ -338,11 +357,19 @@ export const applyRefresh = internalMutation({
         (!seen.has(event.sourceEventId!) &&
           event.startAt < scopeEnd &&
           event.endAt > scopeStart)
-      )
-        await ctx.db.patch(event._id, {
-          deletedAt: event.deletedAt ?? Date.now(),
-          sourceStatus: cancelled ? "cancelled" : "missing",
-        });
+      ) {
+        const sourceStatus = cancelled ? "cancelled" : "missing";
+        if (
+          event.deletedAt === undefined ||
+          event.sourceStatus !== sourceStatus
+        ) {
+          await ctx.db.patch(event._id, {
+            deletedAt: event.deletedAt ?? Date.now(),
+            sourceStatus,
+          });
+          changed = true;
+        }
+      }
     }
     await ctx.db.patch(sourceId, {
       lastSuccessAt: Date.now(),
@@ -351,7 +378,7 @@ export const applyRefresh = internalMutation({
       scopeStart,
       scopeEnd,
     });
-    await autoPlan({ ...ctx, userId: source.userId });
+    if (changed) await autoPlan({ ...ctx, userId: source.userId });
   },
 });
 
@@ -372,17 +399,24 @@ export const failRefresh = internalMutation({
   },
 });
 
-export const refreshDue = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    for (const source of await ctx.db.query("calendarSources").collect())
+export const refreshDue = authedMutation({
+  args: { force: v.optional(v.boolean()) },
+  rateLimit: { name: "refreshCalendar" },
+  handler: async (ctx, { force }) => {
+    for (const source of await ctx.db
+      .query("calendarSources")
+      .withIndex("by_user", (q) => q.eq("userId", ctx.userId))
+      .collect())
       if (
         source.disconnectedAt === undefined &&
         (source.refreshingUntil ?? 0) <= Date.now() &&
-        (source.lastAttemptAt ?? 0) <= Date.now() - 4 * 60_000
+        (force ||
+          source.lastAttemptAt === undefined ||
+          source.lastAttemptAt <= Date.now() - 30 * 60_000)
       )
         await ctx.scheduler.runAfter(0, internal.googleCalendar.refresh, {
           sourceId: source._id,
+          onlyIfStale: !force,
         });
   },
 });

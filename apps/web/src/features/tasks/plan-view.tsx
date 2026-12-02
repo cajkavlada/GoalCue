@@ -29,6 +29,7 @@ import {
   shiftDate,
 } from "@gc/validators";
 
+import { CalendarRefresh } from "../calendar-sources";
 import { layoutSessions } from "./day-calendar-layout";
 import { DayView, SessionDetails } from "./day-view";
 import { ProjectCreateDrawer, ProjectsView } from "./projects";
@@ -158,6 +159,11 @@ export function PlanView({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {view !== "projects" && (
+            <ErrorSuspense>
+              <CalendarRefresh navigationKey={view + "-" + (date ?? "")} />
+            </ErrorSuspense>
+          )}
           <DrawerButton
             variant="outline"
             aria-label={m.planning_create_task()}
