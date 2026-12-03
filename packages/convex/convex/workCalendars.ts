@@ -13,11 +13,54 @@ const importArgs = {
 
 export const list = authedQuery({
   args: {},
-  handler: (ctx) =>
-    ctx.db
+  handler: async (ctx) => {
+    const sources = await ctx.db
       .query("workCalendarSources")
       .withIndex("by_user", (q) => q.eq("userId", ctx.userId))
-      .collect(),
+      .collect();
+    const events = await ctx.db
+      .query("fixedEvents")
+      .withIndex("by_user_start", (q) => q.eq("userId", ctx.userId))
+      .collect();
+    return sources.map((source) => ({
+      ...source,
+      eventCount: events.filter(
+        (event) =>
+          event.workSourceId === source._id && event.deletedAt === undefined
+      ).length,
+    }));
+  },
+});
+
+export const removeEvents = authedMutation({
+  args: {
+    sourceId: v.id("workCalendarSources"),
+    deleteSource: v.boolean(),
+    expectedCount: v.number(),
+  },
+  handler: async (ctx, { sourceId, deleteSource, expectedCount }) => {
+    const source = await ctx.db.get(sourceId);
+    if (!source || source.userId !== ctx.userId)
+      throw new ConvexError("Source not found");
+    const events = (
+      await ctx.db
+        .query("fixedEvents")
+        .withIndex("by_user_start", (q) => q.eq("userId", ctx.userId))
+        .collect()
+    ).filter((event) => event.workSourceId === sourceId);
+    const count = events.filter(
+      (event) => event.deletedAt === undefined
+    ).length;
+    if (count !== expectedCount)
+      throw new ConvexError(
+        "The calendar's event count changed. Close this dialog and review the action again."
+      );
+    for (const event of events) await ctx.db.delete(event._id);
+    if (deleteSource) await ctx.db.delete(sourceId);
+    else await ctx.db.patch(sourceId, { lastSuccessAt: undefined });
+    await autoPlan(ctx);
+    return { removed: count };
+  },
 });
 
 export const preview = authedMutation({

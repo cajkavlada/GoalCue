@@ -613,6 +613,109 @@ const importSelection = {
   timezone: "Europe/Prague",
 };
 
+test("Work calendar clearing and deletion remove only owned source Events across all dates", async () => {
+  for (const deleteSource of [false, true]) {
+    const { db, context } = database();
+    const ctx = context("alice");
+    const sourceId = await workCalendars.saveSource._handler(ctx, {
+      name: "Work",
+      aiEnabled: false,
+    });
+    const otherSourceId = await workCalendars.saveSource._handler(ctx, {
+      name: "Other",
+      aiEnabled: false,
+    });
+    const args = {
+      ...importSelection,
+      sourceId,
+      fullRefresh: true,
+      text: ics(icsEvent("a"), icsEvent("b", "", "20261125")),
+    };
+    await workCalendars.applyImport._handler(ctx, args);
+    const owned = await planning.listEvents._handler(ctx, {});
+    await db.patch(owned[0]._id, { title: "Local override" });
+    await planning.deleteEvent._handler(ctx, { eventId: owned[1]._id });
+    await workCalendars.applyImport._handler(ctx, {
+      ...args,
+      sourceId: otherSourceId,
+    });
+    const foreignId = await db.insert("fixedEvents", {
+      userId: "bob",
+      workSourceId: sourceId,
+      title: "Foreign",
+    });
+    const manualId = await db.insert("fixedEvents", {
+      userId: "alice",
+      title: "Manual",
+    });
+    const source = (await workCalendars.list._handler(ctx, {})).find(
+      (s) => s._id === sourceId
+    );
+    assert.equal(source.eventCount, 1);
+    await assert.rejects(
+      workCalendars.removeEvents._handler(context("bob"), {
+        sourceId,
+        deleteSource,
+        expectedCount: 1,
+      })
+    );
+    await assert.rejects(
+      workCalendars.removeEvents._handler(ctx, {
+        sourceId,
+        deleteSource,
+        expectedCount: 2,
+      })
+    );
+    assert.ok(await db.get(owned[0]._id));
+    const removed = await workCalendars.removeEvents._handler(ctx, {
+      sourceId,
+      deleteSource,
+      expectedCount: 1,
+    });
+    assert.equal(removed.removed, 1);
+    for (const event of owned) assert.equal(await db.get(event._id), null);
+    assert.ok(await db.get(foreignId));
+    assert.ok(await db.get(manualId));
+    assert.equal(
+      (await planning.listEvents._handler(ctx, {})).filter(
+        (e) => e.workSourceId === otherSourceId
+      ).length,
+      2
+    );
+    const sources = await workCalendars.list._handler(ctx, {});
+    if (deleteSource) {
+      assert.equal(await db.get(sourceId), null);
+      assert.ok(!sources.some((s) => s._id === sourceId));
+      await assert.rejects(workCalendars.applyImport._handler(ctx, args));
+    } else {
+      assert.equal(sources.find((s) => s._id === sourceId).eventCount, 0);
+      assert.equal((await db.get(sourceId)).lastSuccessAt, undefined);
+      assert.equal(
+        (await workCalendars.applyImport._handler(ctx, args)).imported,
+        2
+      );
+    }
+  }
+});
+
+test("An empty work calendar source can be deleted", async () => {
+  const { db, context } = database();
+  const ctx = context("alice");
+  const sourceId = await workCalendars.saveSource._handler(ctx, {
+    name: "Empty",
+    aiEnabled: false,
+  });
+  assert.deepEqual(
+    await workCalendars.removeEvents._handler(ctx, {
+      sourceId,
+      deleteSource: true,
+      expectedCount: 0,
+    }),
+    { removed: 0 }
+  );
+  assert.equal(await db.get(sourceId), null);
+});
+
 test("ICS preserves dates, timezones, recurrence exceptions, cancellations and links", () => {
   const parsed = parseWorkCalendar(
     ics(

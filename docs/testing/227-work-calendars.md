@@ -41,6 +41,9 @@ END:VCALENDAR
 
 ## Try each option and refresh behavior
 
+- **Clear imported events:** choose a saved calendar, click **Clear imported events**, and check that confirmation names the calendar and counts its active Events across all dates. Cancel must leave everything unchanged. Confirm must remove its imported Events, including local edits, but keep the calendar in the dropdown. Reimport must work again without preserving old local deletions. Other calendars and manual Events remain.
+- **Delete calendar and events:** check the confirmation, then confirm. All imported Events for that calendar are removed and its entry disappears from the dropdown. An empty calendar can also be deleted. Outlook is never changed. If the event count changes while confirmation is open, the action must fail and ask for review again.
+
 - **Source:** reuse `Demo work` for revisions. A new Source is a separate dataset, not a refresh of the old one.
 - **Scope start/end:** narrow the preview to December 2–3 (end December 4). Only occurrences in that range should be considered.
 - **Timezone:** supplies the interpretation for floating times without `Z` or `TZID`. For the explicitly zoned meeting above, changing the fallback must not change its instant.

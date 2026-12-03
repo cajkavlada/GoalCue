@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 
 import { api } from "@gc/convex/api";
 import { Id } from "@gc/convex/types";
@@ -12,14 +12,17 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
   Input,
   Select,
   Switch,
+  useModal,
 } from "@gc/ui";
 
 import { PlanningDatePicker } from "./tasks/schedule-constraints";
 
 export function WorkCalendars() {
+  const { openDialog } = useModal();
   const { data: sources } = useSuspenseQuery(
     convexQuery(api.workCalendars.list, {})
   );
@@ -101,6 +104,41 @@ export function WorkCalendars() {
           ) : (
             source && (
               <>
+                <div className="flex flex-wrap gap-2">
+                  {[false, true].map((deleteSource) => (
+                    <Button
+                      key={String(deleteSource)}
+                      variant={deleteSource ? "destructive" : "outline"}
+                      disabled={
+                        busy || (!deleteSource && source.eventCount === 0)
+                      }
+                      onClick={() =>
+                        openDialog(
+                          <WorkCalendarRemoveDialog
+                            sourceId={source._id}
+                            name={source.name}
+                            count={source.eventCount}
+                            deleteSource={deleteSource}
+                            onRemoved={(removed) => {
+                              setText("");
+                              setResult(undefined);
+                              setRange(undefined);
+                              setError("");
+                              setSummary(
+                                m.work_calendar_removed({ count: removed })
+                              );
+                              if (deleteSource) setSourceId("new");
+                            }}
+                          />
+                        )
+                      }
+                    >
+                      {deleteSource
+                        ? m.work_calendar_delete_source()
+                        : m.work_calendar_clear_events()}
+                    </Button>
+                  ))}
+                </div>
                 {source.lastSuccessAt && (
                   <p className="text-sm">
                     {m.work_calendar_last()}{" "}
@@ -330,5 +368,63 @@ export function WorkCalendars() {
         </fieldset>
       </CardContent>
     </Card>
+  );
+}
+
+function WorkCalendarRemoveDialog({
+  sourceId,
+  name,
+  count,
+  deleteSource,
+  onRemoved,
+}: {
+  sourceId: Id<"workCalendarSources">;
+  name: string;
+  count: number;
+  deleteSource: boolean;
+  onRemoved: (removed: number) => void;
+}) {
+  const { closeDialog } = useModal();
+  const removeEvents = useConvexMutation(api.workCalendars.removeEvents);
+  const mutation = useMutation({
+    mutationFn: () =>
+      removeEvents({ sourceId, deleteSource, expectedCount: count }),
+    onSuccess: ({ removed }) => {
+      onRemoved(removed);
+      closeDialog();
+    },
+  });
+  return (
+    <Dialog
+      title={
+        deleteSource
+          ? m.work_calendar_delete_source()
+          : m.work_calendar_clear_events()
+      }
+      description={
+        deleteSource
+          ? m.work_calendar_delete_confirm({ name, count })
+          : m.work_calendar_clear_confirm({ name, count })
+      }
+      showDescription
+      submitLabel={
+        deleteSource
+          ? m.work_calendar_delete_source()
+          : m.work_calendar_clear_events()
+      }
+      submitStatus={mutation.status}
+      onSubmit={() => {
+        if (!mutation.isPending) mutation.mutate();
+      }}
+    >
+      {mutation.error && (
+        <p
+          role="alert"
+          className="text-destructive"
+        >
+          {String(mutation.error)}
+        </p>
+      )}
+    </Dialog>
   );
 }
