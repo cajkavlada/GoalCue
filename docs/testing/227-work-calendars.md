@@ -32,7 +32,7 @@ END:VEVENT
 END:VCALENDAR
 ```
 
-1. Settings → **Work calendar imports** → add calendar `Demo work`. With no saved calendars, only the new calendar name field is shown. Future exports reuse the same calendar.
+1. Settings → **Work calendar imports** → open **Calendar**, type `Demo work`, then choose **Add “Demo work”**. The same searchable picker selects existing calendars. Names matching an existing calendar, ignoring case and surrounding spaces, offer selection instead of creation. Future exports reuse the same calendar.
 2. Select the file. Its preview loads automatically. This demo has no export-range metadata, so set Export range start **2026-12-01**, Export range end **2026-12-06**, timezone **Europe/Prague**. End is exclusive. Click **Preview Events** after changing these values.
 3. **Remove events missing from this export** defaults on. Turn it off for this first partial-import exercise. Inspect the parsed entries, then **Apply import**.
 4. Inspect December 1–4 in Day view.

@@ -59,6 +59,7 @@ const {
   localDateTime,
   placementConflicts,
   projectAllDayEvent,
+  shiftDate,
   validatePlanning,
   zonedInstant,
 } = await import("../../validators/src/planning.ts");
@@ -126,6 +127,8 @@ test("Day, Week and Month share creation drawers and date controls that preserve
   let selectedDate = "2026-11-17";
   const navigations = [];
   const render = featureRenderer("plan-view.tsx", "PlanView", {
+    useEffect: () => {},
+    getLocale: () => "en",
     planningRoute: { useSearch: () => ({ date: selectedDate }) },
     useNavigate: () => (args) => navigations.push(args),
     useSuspenseQuery: () => ({ data: { timezone: "Europe/Prague" } }),
@@ -145,6 +148,7 @@ test("Day, Week and Month share creation drawers and date controls that preserve
     ProjectCreateDrawer: "ProjectCreateDrawer",
     EventDetails: "EventDetails",
     PlanningDatePicker: "PlanningDatePicker",
+    PlanningPeriodPicker: "PlanningPeriodPicker",
     ErrorSuspense: "ErrorSuspense",
     DayView: "DayView",
     PlanOverview: "PlanOverview",
@@ -154,10 +158,10 @@ test("Day, Week and Month share creation drawers and date controls that preserve
     Plus: "Plus",
     CalendarRefresh: "CalendarRefresh",
   });
-  for (const [view, previous, next] of [
-    ["day", "2026-11-16", "2026-11-18"],
-    ["week", "2026-11-10", "2026-11-24"],
-    ["month", "2026-10-17", "2026-12-17"],
+  for (const [view, selected, previous, next] of [
+    ["day", "2026-11-17", "2026-11-16", "2026-11-18"],
+    ["week", "2026-11-16", "2026-11-09", "2026-11-23"],
+    ["month", "2026-11-01", "2026-10", "2026-12"],
   ]) {
     const nodes = featureNodes(render({ view }));
     assert.deepEqual(
@@ -170,11 +174,23 @@ test("Day, Week and Month share creation drawers and date controls that preserve
       "TaskCreateDrawer",
       "ProjectCreateDrawer",
       "EventDetails",
-      "PlanningDatePicker",
     ])
       assert.equal(nodes.filter((node) => node.type === type).length, 1);
+    const picker =
+      view === "day" ? "PlanningDatePicker" : "PlanningPeriodPicker";
+    assert.equal(nodes.filter((node) => node.type === picker).length, 1);
+    if (view === "day") {
+      const next = nodes.find(
+        (node) => node.props["aria-label"] === "planning_next"
+      );
+      const controls = nodes.find((node) => node.children.includes(next));
+      assert.equal(
+        controls.children[controls.children.indexOf(next) + 1].children[0],
+        "Tuesday"
+      );
+    }
     const event = nodes.find((node) => node.type === "EventDetails");
-    assert.equal(event.props.day, selectedDate);
+    assert.equal(event.props.day, selected);
     assert.equal(event.props.timezone, "Europe/Prague");
     nodes
       .find((node) => node.props["aria-label"] === "planning_previous")
@@ -184,17 +200,22 @@ test("Day, Week and Month share creation drawers and date controls that preserve
       .find((node) => node.props["aria-label"] === "planning_next")
       .props.onClick();
     assert.equal(navigations.at(-1).search.date, next);
-    nodes
-      .find((node) => node.type === "PlanningDatePicker")
-      .props.onChange("2026-12-01");
+    nodes.find((node) => node.type === picker).props.onChange("2026-12-01");
     assert.equal(navigations.at(-1).to, "/{-$locale}/dashboard/" + view);
-    assert.equal(navigations.at(-1).search.date, "2026-12-01");
+    assert.equal(
+      navigations.at(-1).search.date,
+      view === "month"
+        ? "2026-12"
+        : view === "week"
+          ? "2026-11-30"
+          : "2026-12-01"
+    );
   }
   selectedDate = "2027-01-31";
   featureNodes(render({ view: "month" }))
     .find((node) => node.props["aria-label"] === "planning_next")
     .props.onClick();
-  assert.equal(navigations.at(-1).search.date, "2027-02-28");
+  assert.equal(navigations.at(-1).search.date, "2027-02");
 });
 
 test("Compact Project weekday chips follow calendar settings and save the selected cadence", async () => {
@@ -612,6 +633,173 @@ const importSelection = {
   to: "2026-12-01",
   timezone: "Europe/Prague",
 };
+
+test("Work calendar picker selects existing calendars and creates trimmed names without duplicate choices", async () => {
+  const sources = [
+    { _id: "work", name: "Work", eventCount: 0 },
+    { _id: "team", name: "Team", eventCount: 0 },
+  ];
+  const saved = [];
+  const states = [];
+  let stateIndex = 0;
+  const render = featureRenderer("../work-calendars.tsx", "WorkCalendars", {
+    ...Object.fromEntries(
+      [
+        "Button",
+        "Card",
+        "CardContent",
+        "CardHeader",
+        "CardTitle",
+        "Command",
+        "CommandEmpty",
+        "CommandGroup",
+        "CommandInput",
+        "CommandItem",
+        "CommandList",
+        "Input",
+        "Popover",
+        "PopoverContent",
+        "PopoverTrigger",
+        "Switch",
+        "Check",
+        "ChevronsUpDown",
+        "Plus",
+        "PlanningDatePicker",
+        "WorkCalendarRemoveDialog",
+      ].map((name) => [name, name])
+    ),
+    useModal: () => ({ openDialog: () => {} }),
+    useState: (initial) => {
+      const index = stateIndex++;
+      if (index >= states.length) states[index] = initial;
+      return [
+        states[index],
+        (value) => {
+          states[index] = value;
+        },
+      ];
+    },
+    useSuspenseQuery: () => ({ data: sources }),
+    convexQuery: () => ({}),
+    api: {
+      workCalendars: {
+        list: "list",
+        saveSource: "save",
+        preview: "preview",
+        applyImport: "apply",
+      },
+    },
+    useConvexMutation: (method) => async (args) => {
+      assert.equal(method, "save");
+      saved.push(args);
+      sources.push({ _id: "new-calendar", name: args.name, eventCount: 0 });
+      return "new-calendar";
+    },
+  });
+  let nodes = featureNodes(render());
+  const search = nodes.find((node) => node.type === "CommandInput");
+  search.props.onValueChange("  WORK  ");
+  stateIndex = 0;
+  nodes = featureNodes(render());
+  assert.deepEqual(
+    nodes
+      .filter((node) => node.type === "CommandItem")
+      .map((node) => node.props.value),
+    ["work"]
+  );
+  nodes.find((node) => node.type === "CommandItem").props.onSelect();
+  stateIndex = 0;
+  nodes = featureNodes(render());
+  assert.equal(
+    nodes.find((node) => node.type === "CommandInput").props.value,
+    ""
+  );
+  assert.equal(
+    nodes.find((node) => node.props.role === "combobox").children[0]
+      .children[0],
+    "Work"
+  );
+  nodes
+    .find((node) => node.type === "CommandInput")
+    .props.onValueChange("  New project  ");
+  stateIndex = 0;
+  nodes = featureNodes(render());
+  await nodes
+    .find((node) => node.props.value === "create-calendar")
+    .props.onSelect();
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].name, "New project");
+  assert.equal(saved[0].aiEnabled, false);
+  stateIndex = 0;
+  nodes = featureNodes(render());
+  assert.equal(
+    nodes.find((node) => node.props.role === "combobox").children[0]
+      .children[0],
+    "New project"
+  );
+  assert.equal(nodes.filter((node) => node.type === "CommandItem").length, 3);
+});
+
+test("Week headers share one scroll container with hours and remain above overlapping events", () => {
+  const render = featureRenderer("plan-view.tsx", "PlanOverview", {
+    useSuspenseQuery: ({ name }) => ({
+      data:
+        name === "projects"
+          ? { projects: [] }
+          : name === "settings"
+            ? { weekStartsOn: 1 }
+            : [],
+    }),
+    convexQuery: (name) => ({ name }),
+    api: {
+      sessions: { listSessions: "sessions" },
+      planning: {
+        listEvents: "events",
+        listWork: "tasks",
+        getSettings: "settings",
+      },
+      projects: { list: "projects" },
+    },
+    useModal: () => ({ openDrawer: () => {} }),
+    useState: (value) => [
+      typeof value === "function" ? value() : value,
+      () => {},
+    ],
+    useEffect: () => {},
+    getLocale: () => "en",
+    localDateTime,
+    dayBounds,
+    shiftDate,
+    layoutSessions: () => new Map(),
+    availabilityOn: () => ({ protected: [] }),
+    Button: "Button",
+    Select: "Select",
+  });
+  const root = render({
+    day: "2026-12-07",
+    view: "week",
+    timezone: "Europe/Prague",
+    onDayChange: () => {},
+    openDay: () => {},
+  });
+  const nodes = featureNodes(root);
+  assert.match(root.props.className, /overflow-auto/);
+  const headers = nodes.find((node) =>
+    node.props.className?.includes("sticky top-0")
+  );
+  assert.equal(headers.children[0].length, 7);
+  assert.match(headers.props.className, /bg-background/);
+  assert.equal(
+    nodes.filter((node) => node.props.className?.includes("relative isolate"))
+      .length,
+    7
+  );
+  assert.equal(
+    nodes.filter((node) => node.props.className?.includes("overflow-x-auto"))
+      .length,
+    0
+  );
+});
 
 test("Work calendar clearing and deletion remove only owned source Events across all dates", async () => {
   for (const deleteSource of [false, true]) {

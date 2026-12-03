@@ -149,6 +149,14 @@ export function PlanView({
           >
             <ChevronRight />
           </Button>
+          {view === "day" && (
+            <span className="flex h-9 items-center whitespace-nowrap text-sm font-medium">
+              {new Intl.DateTimeFormat(getLocale(), {
+                weekday: "long",
+                timeZone: "UTC",
+              }).format(new Date(`${day}T12:00Z`))}
+            </span>
+          )}
           {view !== "projects" && !currentRange && (
             <Button
               variant="outline"
@@ -487,9 +495,37 @@ function PlanOverview({
   const deadlines = deadlinesFor(day);
   const selectedDate = new Date(`${day}T12:00:00`);
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-auto">
       {view === "week" ? (
-        <div className="overflow-x-auto border-y">
+        <>
+          <div className="bg-background sticky top-0 z-50 grid min-w-[1050px] grid-cols-7 border-y">
+            {days.map((date) => (
+              <div
+                key={date}
+                className="min-w-0 border-r"
+              >
+                <div className="flex h-9 items-center justify-center px-4 text-sm font-medium">
+                  {dateLabel(date)}
+                </div>
+                <div className="h-[4.75rem] overflow-y-auto">
+                  <p className="px-2 text-xs">
+                    {m.plan_workload({ minutes: workload(date) })}
+                  </p>
+                  {deadlinesFor(date).map((t) => (
+                    <p
+                      className="truncate px-2 text-xs"
+                      key={t._id}
+                    >
+                      {t.finishKind === "preferred"
+                        ? m.plan_preferred()
+                        : m.plan_deadline()}
+                      : {t.title}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
           <div className="grid min-w-[1050px] grid-cols-7">
             {days.map((date) => {
               const bounds = dayBounds(date, timezone);
@@ -507,27 +543,8 @@ function PlanOverview({
                   aria-label={dateLabel(date)}
                   className="min-w-0 border-r"
                 >
-                  <div className="h-28 overflow-y-auto">
-                    <div className="flex h-9 w-full items-center justify-center px-4 text-sm font-medium">
-                      {dateLabel(date)}
-                    </div>
-                    <p className="px-2 text-xs">
-                      {m.plan_workload({ minutes: workload(date) })}
-                    </p>
-                    {deadlinesFor(date).map((t) => (
-                      <p
-                        className="truncate px-2 text-xs"
-                        key={t._id}
-                      >
-                        {t.finishKind === "preferred"
-                          ? m.plan_preferred()
-                          : m.plan_deadline()}
-                        : {t.title}
-                      </p>
-                    ))}
-                  </div>
                   <div
-                    className="relative mt-2"
+                    className="relative isolate mt-2"
                     style={{ height: minutes }}
                   >
                     {Array.from({ length: Math.ceil(minutes / 60) }, (_, i) => (
@@ -601,7 +618,7 @@ function PlanOverview({
               );
             })}
           </div>
-        </div>
+        </>
       ) : (
         <div className="overflow-x-auto p-3">
           <Calendar
