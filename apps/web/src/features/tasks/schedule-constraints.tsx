@@ -750,6 +750,70 @@ export function EventDetails({
           }}
         />
       </label>
+      <EventDateTime
+        label={m.planning_start()}
+        value={start}
+        onChange={(value) => {
+          setStart(value);
+          setConfirmed(false);
+        }}
+      />
+      {startChoices.length === 2 && startChoices[0] !== startChoices[1] && (
+        <label>
+          {m.constraints_ambiguous_start()}
+          <Select
+            value={startRepeated}
+            onValueChange={(value) => {
+              setStartRepeated(value);
+              setConfirmed(false);
+            }}
+            options={startChoices.map((instant, index) => ({
+              value: index === 0 ? ("earlier" as const) : ("later" as const),
+              label: `${new Intl.DateTimeFormat(undefined, {
+                timeZone: zone,
+                hour: "2-digit",
+                minute: "2-digit",
+                hourCycle: "h23",
+              }).format(instant)} (${index + 1}/2)`,
+            }))}
+          />
+          <span className="text-muted-foreground block text-xs">
+            {m.constraints_ambiguous_hint()}
+          </span>
+        </label>
+      )}
+      <EventDateTime
+        label={m.constraints_end()}
+        value={end}
+        onChange={(value) => {
+          setEnd(value);
+          setConfirmed(false);
+        }}
+      />
+      {endChoices.length === 2 && endChoices[0] !== endChoices[1] && (
+        <label>
+          {m.constraints_ambiguous_end()}
+          <Select
+            value={endRepeated}
+            onValueChange={(value) => {
+              setEndRepeated(value);
+              setConfirmed(false);
+            }}
+            options={endChoices.map((instant, index) => ({
+              value: index === 0 ? ("earlier" as const) : ("later" as const),
+              label: `${new Intl.DateTimeFormat(undefined, {
+                timeZone: zone,
+                hour: "2-digit",
+                minute: "2-digit",
+                hourCycle: "h23",
+              }).format(instant)} (${index + 1}/2)`,
+            }))}
+          />
+          <span className="text-muted-foreground block text-xs">
+            {m.constraints_ambiguous_hint()}
+          </span>
+        </label>
+      )}
       <label>
         {m.travel_attendance()}
         <Select
@@ -896,8 +960,7 @@ export function EventDetails({
         planTravel([...events.filter((e) => e._id !== event?._id), draft])
           .journeys.filter(
             (j) =>
-              j.eventStartAt === startAt &&
-              (j.uncertainty || j.shortfallMinutes > 0)
+              j.event === draft && (j.uncertainty || j.shortfallMinutes > 0)
           )
           .map((j) => (
             <p
@@ -912,70 +975,6 @@ export function EventDetails({
               {m.travel_options()}
             </p>
           ))}
-      <EventDateTime
-        label={m.planning_start()}
-        value={start}
-        onChange={(value) => {
-          setStart(value);
-          setConfirmed(false);
-        }}
-      />
-      {startChoices.length === 2 && startChoices[0] !== startChoices[1] && (
-        <label>
-          {m.constraints_ambiguous_start()}
-          <Select
-            value={startRepeated}
-            onValueChange={(value) => {
-              setStartRepeated(value);
-              setConfirmed(false);
-            }}
-            options={startChoices.map((instant, index) => ({
-              value: index === 0 ? ("earlier" as const) : ("later" as const),
-              label: `${new Intl.DateTimeFormat(undefined, {
-                timeZone: zone,
-                hour: "2-digit",
-                minute: "2-digit",
-                hourCycle: "h23",
-              }).format(instant)} (${index + 1}/2)`,
-            }))}
-          />
-          <span className="text-muted-foreground block text-xs">
-            {m.constraints_ambiguous_hint()}
-          </span>
-        </label>
-      )}
-      <EventDateTime
-        label={m.constraints_end()}
-        value={end}
-        onChange={(value) => {
-          setEnd(value);
-          setConfirmed(false);
-        }}
-      />
-      {endChoices.length === 2 && endChoices[0] !== endChoices[1] && (
-        <label>
-          {m.constraints_ambiguous_end()}
-          <Select
-            value={endRepeated}
-            onValueChange={(value) => {
-              setEndRepeated(value);
-              setConfirmed(false);
-            }}
-            options={endChoices.map((instant, index) => ({
-              value: index === 0 ? ("earlier" as const) : ("later" as const),
-              label: `${new Intl.DateTimeFormat(undefined, {
-                timeZone: zone,
-                hour: "2-digit",
-                minute: "2-digit",
-                hourCycle: "h23",
-              }).format(instant)} (${index + 1}/2)`,
-            }))}
-          />
-          <span className="text-muted-foreground block text-xs">
-            {m.constraints_ambiguous_hint()}
-          </span>
-        </label>
-      )}
       <label>
         {m.constraints_attention()}
         <Select

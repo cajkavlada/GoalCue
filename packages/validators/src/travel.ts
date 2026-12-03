@@ -42,6 +42,7 @@ export function planTravel(events: FixedEvent[]) {
   const ordered = [...events].sort((a, b) => a.startAt - b.startAt);
   const blocks: (Interval & { title: string })[] = [];
   const journeys: (Interval & {
+    event: FixedEvent;
     title: string;
     eventStartAt: number;
     origin: string;
@@ -65,6 +66,7 @@ export function planTravel(events: FixedEvent[]) {
       ) {
         journeys.push({
           ...event,
+          event,
           endAt: event.startAt,
           eventStartAt: event.startAt,
           origin: "",
@@ -133,6 +135,7 @@ export function planTravel(events: FixedEvent[]) {
         ? 0
         : Math.max(0, (availableAt - startAt) / 60000);
     journeys.push({
+      event,
       startAt,
       endAt: arrivalAt,
       title: event.title,

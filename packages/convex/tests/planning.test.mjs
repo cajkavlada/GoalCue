@@ -57,6 +57,7 @@ const {
   dayBounds,
   eventsCompatible,
   localDateTime,
+  overlaps,
   placementConflicts,
   projectAllDayEvent,
   shiftDate,
@@ -68,7 +69,7 @@ const jira = await import("../convex/jira.ts");
 const { parseJiraCsv, mapJiraRow } = await import(
   "../../validators/src/jira.ts"
 );
-const { planTravel, locationConflicts } = await import(
+const { planTravel, locationConflicts, physicalAttendance } = await import(
   "../../validators/src/travel.ts"
 );
 const { recurrenceWindows, recurrenceDate, validateRecurrence } = await import(
@@ -932,6 +933,76 @@ test("Planning notices open on mouse hover or activation and dismiss with Escape
   root.props.onPointerLeave();
   dismissOnLeave();
   assert.equal(states[1], false);
+});
+
+test("Event drawer shows only its own travel warning and puts start and end before attendance", () => {
+  const event = {
+    _id: "edited",
+    title: "Imported meeting",
+    startAt: Date.parse("2026-12-04T09:00Z"),
+    endAt: Date.parse("2026-12-04T10:00Z"),
+    attention: "focused",
+    attendance: "unknown",
+  };
+  const simultaneous = { ...event, _id: "other" };
+  const render = featureRenderer("schedule-constraints.tsx", "EventDetails", {
+    useSuspenseQuery: ({ name }) => ({
+      data: name === "events" ? [event, simultaneous] : [],
+    }),
+    convexQuery: (name) => ({ name }),
+    api: {
+      planning: { listEvents: "events" },
+      sessions: { listSessions: "sessions" },
+    },
+    useState: (initial) => [initial, () => {}],
+    useModal: () => ({ closeDrawer: () => {} }),
+    useMutation: () => ({}),
+    useConvexMutation: () => () => {},
+    localDateTime,
+    zonedInstant,
+    overlaps,
+    eventsCompatible,
+    physicalAttendance,
+    planTravel,
+    Input: "Input",
+    Select: "Select",
+    Button: "Button",
+    Checkbox: "Checkbox",
+    EventDateTime: "EventDateTime",
+    Drawer: { Footer: "DrawerFooter" },
+    StatusSpinner: "StatusSpinner",
+  });
+  for (const attendance of ["unknown", "online"]) {
+    const nodes = featureNodes(
+      render({
+        day: "2026-12-04",
+        timezone: "UTC",
+        event: { ...event, attendance },
+      })
+    );
+    const warnings = nodes.filter(
+      (node) => node.type === "p" && node.children[0] === "travel_review"
+    );
+    assert.equal(warnings.length, attendance === "unknown" ? 1 : 0);
+    const start = nodes.findIndex(
+      (node) =>
+        node.type === "EventDateTime" && node.props.label === "planning_start"
+    );
+    const end = nodes.findIndex(
+      (node) =>
+        node.type === "EventDateTime" && node.props.label === "constraints_end"
+    );
+    const attendanceField = nodes.findIndex(
+      (node) =>
+        node.type === "label" && node.children[0] === "travel_attendance"
+    );
+    const location = nodes.findIndex(
+      (node) => node.type === "label" && node.children[0] === "travel_location"
+    );
+    assert.ok(
+      start >= 0 && end > start && attendanceField > end && location > end
+    );
+  }
 });
 
 test("Work calendar clearing and deletion remove only owned source Events across all dates", async () => {
