@@ -1,6 +1,6 @@
 import ICAL from "ical.js";
 
-import { dayBounds, zonedInstant } from "@gc/validators";
+import { dayBounds, localDateTime, zonedInstant } from "@gc/validators";
 
 export function parseWorkCalendar(
   text: string,
@@ -8,12 +8,6 @@ export function parseWorkCalendar(
   to: string,
   timezone: string
 ) {
-  const start = dayBounds(from, timezone).startAt;
-  const end = dayBounds(to, timezone).startAt;
-  if (end <= start || end - start > 367 * 86400000)
-    throw new Error(
-      "Choose an exclusive end date within one year of the start"
-    );
   if (text.length > 500000)
     throw new Error("Choose an ICS file smaller than 500 KB");
   const calendar = new ICAL.Component(ICAL.parse(text));
@@ -22,6 +16,45 @@ export function parseWorkCalendar(
     !text.trimEnd().endsWith("END:VCALENDAR")
   )
     throw new Error("Choose a complete ICS calendar file");
+  const clipStart = calendar.getFirstPropertyValue("x-clipstart");
+  const clipEnd = calendar.getFirstPropertyValue("x-clipend");
+  const fromFile = clipStart != null || clipEnd != null;
+  const clipInstant = (value: unknown) => {
+    const match = String(value).match(
+      /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/
+    );
+    if (!match) throw new Error("Invalid Outlook export range");
+    const local = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}`;
+    const utc = Date.parse(`${local}Z`);
+    if (
+      !Number.isFinite(utc) ||
+      new Date(utc).toISOString().slice(0, 16) !== local ||
+      Number(match[6]) > 59
+    )
+      throw new Error("Invalid Outlook export range");
+    return (
+      (match[7] ? utc : zonedInstant(local, timezone)) + Number(match[6]) * 1000
+    );
+  };
+  const start = fromFile
+    ? clipInstant(clipStart)
+    : dayBounds(from, timezone).startAt;
+  const end = fromFile ? clipInstant(clipEnd) : dayBounds(to, timezone).startAt;
+  if (
+    !Number.isFinite(start + end) ||
+    end <= start ||
+    end - start > 367 * 86400000
+  )
+    throw new Error(
+      "Choose an exclusive end date within one year of the start"
+    );
+  const range = {
+    from: localDateTime(start, timezone).slice(0, 10),
+    to: localDateTime(end, timezone).slice(0, 10),
+    startAt: start,
+    endAt: end,
+    fromFile,
+  };
   const components = calendar.getAllSubcomponents("vevent");
   const errors: string[] = [];
   const cancellations = components
@@ -119,9 +152,12 @@ export function parseWorkCalendar(
         const details = event.getOccurrenceDetails(occurrence);
         const item = details.item.component;
         const startAt = instant(details.startDate, item);
-        const endAt = instant(details.endDate, item);
+        let endAt = instant(details.endDate, item);
+        if (endAt === startAt) endAt += 2 * 60000;
         if (endAt <= startAt || !Number.isFinite(startAt + endAt))
-          throw new Error("Invalid Event duration");
+          throw new Error(
+            `Invalid Event duration: end must be after start (${details.startDate.toString()} – ${details.endDate.toString()}). Edit the event duration in the original calendar and export again.`
+          );
         if (startAt >= end || endAt <= start) continue;
         const value = (name: string) => {
           const result =
@@ -166,7 +202,7 @@ export function parseWorkCalendar(
       }
     } catch (error) {
       errors.push(
-        `${uid || "Event"}: ${error instanceof Error ? error.message : "Invalid Event"}`
+        `${component.getFirstPropertyValue("summary") || uid || "Event"}: ${error instanceof Error ? error.message : "Invalid Event"}`
       );
       if (events.length > 500) break;
     }
@@ -184,5 +220,5 @@ export function parseWorkCalendar(
         "A recurrence exception is missing its UID, start, or series"
       );
   }
-  return { events, errors, cancellations };
+  return { events, errors, cancellations, range };
 }

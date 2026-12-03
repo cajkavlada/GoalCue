@@ -642,6 +642,78 @@ test("ICS preserves dates, timezones, recurrence exceptions, cancellations and l
   assert.equal(parsed.events[2].allDayEnd, "2026-11-22");
 });
 
+test("ICS uses Outlook clipping boundaries instead of event bounds or manual dates", () => {
+  const parsed = parseWorkCalendar(
+    ics(
+      "X-CALSTART:20261203T090500Z\r\nX-CALEND:20261209T150000Z\r\nX-CALEND:20261210T000000\r\nX-CLIPSTART:20261202T230000Z\r\nX-CLIPEND:20261209T230000Z",
+      icsEvent("inside", "", "20261204"),
+      icsEvent("outside", "", "20261210")
+    ),
+    importSelection.from,
+    importSelection.to,
+    "Europe/Prague"
+  );
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.events.length, 1);
+  assert.deepEqual(parsed.range, {
+    from: "2026-12-03",
+    to: "2026-12-10",
+    startAt: Date.parse("2026-12-02T23:00Z"),
+    endAt: Date.parse("2026-12-09T23:00Z"),
+    fromFile: true,
+  });
+});
+
+test("ICS gives zero-duration reminders two minutes, including recurring occurrences", () => {
+  const parsed = parseWorkCalendar(
+    ics(
+      icsEvent("reminder", "RRULE:FREQ=DAILY;COUNT=3").replace(
+        "T100000",
+        "T090000"
+      )
+    ),
+    importSelection.from,
+    importSelection.to,
+    importSelection.timezone
+  );
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.events.length, 3);
+  for (const event of parsed.events) {
+    assert.equal(event.endAt - event.startAt, 2 * 60000);
+  }
+});
+
+test("ICS rejection identifies a negative-duration reminder by title and times", () => {
+  const parsed = parseWorkCalendar(
+    ics(icsEvent("reminder").replace("T100000", "T080000")),
+    importSelection.from,
+    importSelection.to,
+    importSelection.timezone
+  );
+  assert.equal(parsed.events.length, 0);
+  assert.match(parsed.errors[0], /Standup/);
+  assert.match(parsed.errors[0], /2026-11-17T09:00:00/);
+  assert.match(parsed.errors[0], /end must be after start/i);
+});
+
+test("ICS rejects incomplete and invalid Outlook export boundaries instead of using a manual deletion range", () => {
+  for (const metadata of [
+    "X-CLIPSTART:20261202T230000Z",
+    "X-CLIPSTART:20260230T230000Z\r\nX-CLIPEND:20260310T230000Z",
+    "X-CLIPSTART:20261202T230099Z\r\nX-CLIPEND:20261209T230000Z",
+    "X-CLIPSTART:20261209T230000Z\r\nX-CLIPEND:20261202T230000Z",
+  ]) {
+    assert.throws(() =>
+      parseWorkCalendar(
+        ics(metadata),
+        importSelection.from,
+        importSelection.to,
+        importSelection.timezone
+      )
+    );
+  }
+});
+
 test("ICS refresh is owned, deduplicated, scoped, atomic on rejection and preserves local overrides", async () => {
   const { db, context } = database();
   const ctx = context("alice");
@@ -693,7 +765,7 @@ test("ICS refresh is owned, deduplicated, scoped, atomic on rejection and preser
   );
   await workCalendars.applyImport._handler(ctx, {
     ...args,
-    from: "2026-11-02",
+    from: "2026-11-18",
     text: ics(),
   });
   assert.equal((await planning.listEvents._handler(ctx, {})).length, 2);
@@ -713,6 +785,44 @@ test("ICS refresh is owned, deduplicated, scoped, atomic on rejection and preser
   assert.equal((await planning.listEvents._handler(ctx, {})).length, 2);
   assert.equal((await db.get(local._id)).title, "My title");
   assert.ok(!(await db.get(sourceId)).text);
+});
+
+test("ICS complete refresh removes missing source Events across overlapping export ranges", async () => {
+  const { db, context } = database();
+  const ctx = context("alice");
+  const sourceId = await workCalendars.saveSource._handler(ctx, {
+    name: "Work",
+    aiEnabled: false,
+  });
+  const args = { ...importSelection, sourceId, fullRefresh: true };
+  await workCalendars.applyImport._handler(ctx, {
+    ...args,
+    text: ics(
+      icsEvent("past", "", "20261117"),
+      icsEvent("removed", "", "20261118"),
+      icsEvent("kept", "", "20261119")
+    ),
+  });
+  const removed = (await planning.listEvents._handler(ctx, {})).find(
+    (e) => JSON.parse(e.sourceKey)[0] === "removed"
+  );
+  await db.patch(removed._id, {
+    startAt: Date.parse("2026-12-20T09:00Z"),
+    endAt: Date.parse("2026-12-20T10:00Z"),
+  });
+  const result = await workCalendars.applyImport._handler(ctx, {
+    ...args,
+    from: "2026-11-18",
+    to: "2026-11-20",
+    text: ics(icsEvent("kept", "", "20261119")),
+  });
+  assert.equal(result.removed, 1);
+  assert.deepEqual(
+    (await planning.listEvents._handler(ctx, {}))
+      .map((e) => JSON.parse(e.sourceKey)[0])
+      .sort(),
+    ["kept", "past"]
+  );
 });
 
 test("ICS cancellation-only files remove linked Events without requiring a complete refresh", async () => {

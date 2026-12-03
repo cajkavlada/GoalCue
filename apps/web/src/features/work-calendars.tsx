@@ -26,7 +26,7 @@ export function WorkCalendars() {
   const saveSource = useConvexMutation(api.workCalendars.saveSource);
   const preview = useConvexMutation(api.workCalendars.preview);
   const applyImport = useConvexMutation(api.workCalendars.applyImport);
-  const [sourceId, setSourceId] = useState("new");
+  const [sourceId, setSourceId] = useState<string>(sources[0]?._id ?? "new");
   const [text, setText] = useState("");
   const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
   const [to, setTo] = useState(
@@ -35,8 +35,10 @@ export function WorkCalendars() {
   const [timezone, setTimezone] = useState(
     Intl.DateTimeFormat().resolvedOptions().timeZone
   );
-  const [fullRefresh, setFullRefresh] = useState(false);
+  const [fullRefresh, setFullRefresh] = useState(true);
   const [result, setResult] = useState<Awaited<ReturnType<typeof preview>>>();
+  const [range, setRange] =
+    useState<Awaited<ReturnType<typeof preview>>["range"]>();
   const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -63,21 +65,25 @@ export function WorkCalendars() {
           <p className="text-muted-foreground text-sm">
             {m.work_calendar_help()}
           </p>
-          <label className="block space-y-1">
-            <span>{m.work_calendar_source()}</span>
-            <Select
-              value={sourceId}
-              onValueChange={(value) => {
-                setSourceId(value);
-                setResult(undefined);
-                setSummary("");
-              }}
-              options={[
-                { value: "new", label: m.work_calendar_new() },
-                ...sources.map((s) => ({ value: s._id, label: s.name })),
-              ]}
-            />
-          </label>
+          {sources.length > 0 && (
+            <label className="block space-y-1">
+              <span>{m.work_calendar_calendar()}</span>
+              <Select
+                value={sourceId}
+                onValueChange={(value) => {
+                  setSourceId(value);
+                  setResult(undefined);
+                  setRange(undefined);
+                  setText("");
+                  setSummary("");
+                }}
+                options={[
+                  { value: "new", label: m.work_calendar_new() },
+                  ...sources.map((s) => ({ value: s._id, label: s.name })),
+                ]}
+              />
+            </label>
+          )}
           {sourceId === "new" ? (
             <form.AppForm>
               <form.FormRoot>
@@ -88,27 +94,13 @@ export function WorkCalendars() {
                   {m.work_calendar_create()}
                 </form.SubmitButton>
               </form.FormRoot>
+              <p className="text-muted-foreground text-sm">
+                {m.work_calendar_source_help()}
+              </p>
             </form.AppForm>
           ) : (
             source && (
               <>
-                <label className="flex items-center gap-2">
-                  <Switch
-                    checked={source.aiEnabled}
-                    onCheckedChange={async (aiEnabled) => {
-                      try {
-                        await saveSource({
-                          sourceId: source._id,
-                          name: source.name,
-                          aiEnabled,
-                        });
-                      } catch (e) {
-                        setError(String(e));
-                      }
-                    }}
-                  />
-                  {m.work_calendar_ai()}
-                </label>
                 {source.lastSuccessAt && (
                   <p className="text-sm">
                     {m.work_calendar_last()}{" "}
@@ -123,6 +115,7 @@ export function WorkCalendars() {
                     disabled={busy}
                     onChange={async (e) => {
                       setResult(undefined);
+                      setRange(undefined);
                       setSummary("");
                       setText("");
                       setError("");
@@ -134,7 +127,14 @@ export function WorkCalendars() {
                       }
                       setBusy(true);
                       try {
-                        setText(await file.text());
+                        const content = await file.text();
+                        setText(content);
+                        const parsed = await preview({
+                          ...args,
+                          text: content,
+                        });
+                        setResult(parsed);
+                        setRange(parsed.range);
                       } catch (e) {
                         setError(String(e));
                       } finally {
@@ -143,22 +143,37 @@ export function WorkCalendars() {
                     }}
                   />
                 </label>
-                <PlanningDatePicker
-                  label={m.work_calendar_from()}
-                  value={from}
-                  onChange={(value) => {
-                    setFrom(value);
-                    setResult(undefined);
-                  }}
-                />
-                <PlanningDatePicker
-                  label={m.work_calendar_to()}
-                  value={to}
-                  onChange={(value) => {
-                    setTo(value);
-                    setResult(undefined);
-                  }}
-                />
+                {text &&
+                  (range?.fromFile ? (
+                    <p className="text-sm">
+                      {m.work_calendar_detected_range({
+                        from: range.from,
+                        to: range.to,
+                      })}
+                    </p>
+                  ) : (
+                    <>
+                      <p className="text-muted-foreground text-sm">
+                        {m.work_calendar_manual_range()}
+                      </p>
+                      <PlanningDatePicker
+                        label={m.work_calendar_from()}
+                        value={from}
+                        onChange={(value) => {
+                          setFrom(value);
+                          setResult(undefined);
+                        }}
+                      />
+                      <PlanningDatePicker
+                        label={m.work_calendar_to()}
+                        value={to}
+                        onChange={(value) => {
+                          setTo(value);
+                          setResult(undefined);
+                        }}
+                      />
+                    </>
+                  ))}
                 <label className="block space-y-1">
                   <span>{m.constraints_timezone()}</span>
                   <Input
@@ -166,6 +181,7 @@ export function WorkCalendars() {
                     onChange={(e) => {
                       setTimezone(e.target.value);
                       setResult(undefined);
+                      setRange(undefined);
                     }}
                   />
                 </label>
@@ -187,7 +203,9 @@ export function WorkCalendars() {
                       setError("");
                       setSummary("");
                       try {
-                        setResult(await preview(args));
+                        const parsed = await preview(args);
+                        setResult(parsed);
+                        setRange(parsed.range);
                       } catch (e) {
                         setError(String(e));
                       } finally {
@@ -230,6 +248,26 @@ export function WorkCalendars() {
                     {m.work_calendar_apply()}
                   </Button>
                 </div>
+                <label className="flex items-center gap-2">
+                  <Switch
+                    checked={source.aiEnabled}
+                    onCheckedChange={async (aiEnabled) => {
+                      try {
+                        await saveSource({
+                          sourceId: source._id,
+                          name: source.name,
+                          aiEnabled,
+                        });
+                      } catch (e) {
+                        setError(String(e));
+                      }
+                    }}
+                  />
+                  {m.work_calendar_ai()}
+                </label>
+                <p className="text-muted-foreground text-sm">
+                  {m.work_calendar_ai_help()}
+                </p>
               </>
             )
           )}

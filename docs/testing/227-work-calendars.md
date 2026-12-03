@@ -32,9 +32,9 @@ END:VEVENT
 END:VCALENDAR
 ```
 
-1. Settings → **Work calendar imports** → create Source `Demo work`.
-2. Select the file. Set Scope start **2026-12-01**, Scope end **2026-12-06**, timezone **Europe/Prague**. End is exclusive.
-3. Leave **complete refresh** off. Click **Preview Events**, inspect the parsed entries, then **Apply import**.
+1. Settings → **Work calendar imports** → add calendar `Demo work`. With no saved calendars, only the new calendar name field is shown. Future exports reuse the same calendar.
+2. Select the file. Its preview loads automatically. This demo has no export-range metadata, so set Export range start **2026-12-01**, Export range end **2026-12-06**, timezone **Europe/Prague**. End is exclusive. Click **Preview Events** after changing these values.
+3. **Remove events missing from this export** defaults on. Turn it off for this first partial-import exercise. Inspect the parsed entries, then **Apply import**.
 4. Inspect December 1–4 in Day view.
 
 **Look for:** three 10:00–10:30 meetings and one all-day Event on December 4 only. Fixed Events block planning. Importing the exact file again into the **same Source** should not duplicate them.
@@ -47,9 +47,11 @@ END:VCALENDAR
 - **Update:** change the meeting summary and reimport with the same UID. Existing linked Events should update, not multiply.
 - **Local override:** edit one imported Event's time locally; change its source time and reimport. The local time override should survive.
 - **Partial refresh (off):** remove the offsite VEVENT block and reimport the original scope. The previously imported offsite should remain.
-- **Complete refresh (on):** reimport that reduced file with the **original exact Source and scope** and complete refresh on. The missing offsite should be removed; Events outside that declared scope remain.
+- **Complete refresh (on):** reimport that reduced file with **Remove events missing from this export** on. The missing offsite should be removed. Repeat with a different export range that still includes December 4: removal must also work across overlapping ranges. Events outside the new range and from other calendars remain. Locally moved Events are matched using their last imported source times.
+- **Outlook export range:** add `X-CLIPSTART:20261130T230000Z` and `X-CLIPEND:20261205T230000Z` at calendar level. Upload again with timezone Europe/Prague. The detected range must be December 1–6, with no manual date controls. Conflicting `X-CALSTART`/`X-CALEND` values must not override these export boundaries. Files without clipping metadata still require manual dates, including empty days.
 - **Cancellation:** use a copy with `STATUS:CANCELLED` inside an existing VEVENT. Reimport and check cancellation removes its matching reservation. For one recurring occurrence, use an exported cancellation with `RECURRENCE-ID`; the rest of the series remains.
-- **AI permission:** new Sources default off. Toggle “Allow external AI processing for this Source” only when intended. This enables eligible chat context; importing itself does not call AI.
+- **AI permission:** new calendars default off. Toggle “Allow this calendar in AI chat” only when intended. The explanation states that event details may be sent to the configured external AI provider for chat; importing and scheduling do not require AI.
 - **Bad file:** break a date or VEVENT structure and preview. Look for errors and blocked Apply; previously imported Events must survive. Files must be below 500 KB.
+- **Zero-duration reminder:** set a timed Event's end equal to its start. Import must succeed with a two-minute duration in GoalCue, including for recurring occurrences, without changing the source file. Reimport must update the same Events without duplicates. Negative or invalid durations still block the entire import, including removals.
 
 **Location versus travel:** importing `LOCATION:Office` preserves source metadata. Confirm attendance/location requirements in the Event editor before expecting a Journey; an imported address alone is not a route estimate.

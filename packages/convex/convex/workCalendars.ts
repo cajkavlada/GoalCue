@@ -69,7 +69,11 @@ export const applyImport = authedMutation({
     );
     if (parsed.errors.length)
       return { ...parsed, imported: 0, changed: 0, removed: 0 };
-    const scope = JSON.stringify([args.from, args.to, args.timezone]);
+    const scope = JSON.stringify([
+      parsed.range.from,
+      parsed.range.to,
+      args.timezone,
+    ]);
     const existing = (
       await ctx.db
         .query("fixedEvents")
@@ -144,6 +148,7 @@ export const applyImport = authedMutation({
       }
     }
     for (const event of existing) {
+      const sourceEvent = JSON.parse(event.sourceSnapshot!);
       const [uid, recurrenceId] = JSON.parse(event.sourceKey!);
       const cancelled = parsed.cancellations.some(
         (c) =>
@@ -152,7 +157,8 @@ export const applyImport = authedMutation({
       if (
         (cancelled ||
           (args.fullRefresh &&
-            event.importScope === scope &&
+            sourceEvent.startAt < parsed.range.endAt &&
+            sourceEvent.endAt > parsed.range.startAt &&
             !parsed.events.some((e) => e.key === event.sourceKey))) &&
         !event.sourceRemoved
       ) {
