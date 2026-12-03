@@ -1,17 +1,26 @@
 import type { ComponentProps } from "react";
 import { useEffect, useState } from "react";
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { addMonths, format } from "date-fns";
 import { cs, enUS } from "date-fns/locale";
-import { CalendarIcon, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import {
+  CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
 
 import { api } from "@gc/convex/api";
 import { m } from "@gc/i18n/messages";
 import { getLocale } from "@gc/i18n/runtime";
 import { ErrorSuspense } from "@gc/react-kit";
 import {
+  Badge,
   Button,
   Calendar,
   Drawer,
@@ -30,6 +39,7 @@ import {
 } from "@gc/validators";
 
 import { CalendarRefresh } from "../calendar-sources";
+import { PlanningNotifications } from "../planning-notifications";
 import { layoutSessions } from "./day-calendar-layout";
 import { DayView, SessionDetails } from "./day-view";
 import { ProjectCreateDrawer, ProjectsView } from "./projects";
@@ -45,6 +55,10 @@ export function PlanView({
 }) {
   const { date } = planningRoute.useSearch();
   const navigate = useNavigate({ from: `/{-$locale}/dashboard/${view}` });
+  const [tasksOpen, setTasksOpen] = useState(true);
+  const replan = useMutation({
+    mutationFn: useConvexMutation(api.planning.planDay),
+  });
   const { data: settings } = useSuspenseQuery(
     convexQuery(api.planning.getSettings, {})
   );
@@ -116,6 +130,23 @@ export function PlanView({
     <>
       <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b px-4 py-3">
         <div className="flex items-end gap-2">
+          {view === "day" && (
+            <Button
+              size="icon"
+              variant="outline"
+              tooltip={
+                tasksOpen ? m.planning_hide_tasks() : m.planning_show_tasks()
+              }
+              aria-label={
+                tasksOpen ? m.planning_hide_tasks() : m.planning_show_tasks()
+              }
+              aria-expanded={tasksOpen}
+              aria-controls="day-task-panel"
+              onClick={() => setTasksOpen((open) => !open)}
+            >
+              {tasksOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+            </Button>
+          )}
           <Button
             size="icon"
             variant="outline"
@@ -172,6 +203,20 @@ export function PlanView({
               <CalendarRefresh navigationKey={view + "-" + (date ?? "")} />
             </ErrorSuspense>
           )}
+          {view === "day" && (
+            <Button
+              variant="outline"
+              disabled={replan.isPending}
+              onClick={() =>
+                replan.mutate({ date: day, timezone, replanAll: true })
+              }
+            >
+              <RefreshCw
+                className={replan.isPending ? "animate-spin" : undefined}
+              />
+              {m.planning_replan_all()}
+            </Button>
+          )}
           <DrawerButton
             variant="outline"
             aria-label={m.planning_create_task()}
@@ -215,7 +260,11 @@ export function PlanView({
         <ProjectsView date={day} />
       ) : view === "day" ? (
         <div className="min-h-0 flex-1">
-          <DayView selectedDay={day} />
+          <DayView
+            selectedDay={day}
+            tasksOpen={tasksOpen}
+            replanError={replan.error}
+          />
         </div>
       ) : (
         <PlanOverview
@@ -499,32 +548,28 @@ function PlanOverview({
       {view === "week" ? (
         <>
           <div className="bg-background sticky top-0 z-50 grid min-w-[1050px] grid-cols-7 border-y">
-            {days.map((date) => (
-              <div
-                key={date}
-                className="min-w-0 border-r"
-              >
-                <div className="flex h-9 items-center justify-center px-4 text-sm font-medium">
-                  {dateLabel(date)}
+            {days.map((date) => {
+              const minutes = workload(date);
+              return (
+                <div
+                  key={date}
+                  className="flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 border-r px-2 py-2"
+                >
+                  <span className="whitespace-nowrap text-sm font-medium">
+                    {dateLabel(date)}
+                  </span>
+                  <Badge
+                    variant="secondary"
+                    aria-label={m.plan_workload({ minutes })}
+                  >
+                    {minutes >= 60 && `${Math.floor(minutes / 60)} h`}
+                    {minutes >= 60 && minutes % 60 > 0 && " "}
+                    {(minutes < 60 || minutes % 60 > 0) &&
+                      `${minutes % 60} min`}
+                  </Badge>
                 </div>
-                <div className="h-[4.75rem] overflow-y-auto">
-                  <p className="px-2 text-xs">
-                    {m.plan_workload({ minutes: workload(date) })}
-                  </p>
-                  {deadlinesFor(date).map((t) => (
-                    <p
-                      className="truncate px-2 text-xs"
-                      key={t._id}
-                    >
-                      {t.finishKind === "preferred"
-                        ? m.plan_preferred()
-                        : m.plan_deadline()}
-                      : {t.title}
-                    </p>
-                  ))}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <div className="grid min-w-[1050px] grid-cols-7">
             {days.map((date) => {
@@ -745,6 +790,38 @@ function PlanOverview({
           ))}
         </ul>
       </section>
+      {view === "week" && (
+        <PlanningNotifications
+          count={days.reduce(
+            (count, date) => count + deadlinesFor(date).length,
+            0
+          )}
+        >
+          {days.every((date) => deadlinesFor(date).length === 0) && (
+            <p className="text-muted-foreground text-sm">
+              {m.planning_notifications_no_deadlines()}
+            </p>
+          )}
+          {days.map(
+            (date) =>
+              deadlinesFor(date).length > 0 && (
+                <section key={date}>
+                  <h3 className="font-medium">{dateLabel(date)}</h3>
+                  <ul className="space-y-1 text-sm">
+                    {deadlinesFor(date).map((task) => (
+                      <li key={task._id}>
+                        {task.finishKind === "preferred"
+                          ? m.plan_preferred()
+                          : m.plan_deadline()}
+                        : {task.title} · {clock(task.dueAt!)}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )
+          )}
+        </PlanningNotifications>
+      )}
       <section className="space-y-3 border-t p-4">
         <h2 className="font-semibold">{m.plan_unscheduled()}</h2>
         <label className="block max-w-64">

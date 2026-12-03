@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { convexQuery, useConvexMutation } from "@convex-dev/react-query";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import {
-  GripVertical,
-  PanelLeftClose,
-  PanelLeftOpen,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { GripVertical, RefreshCw, Trash2 } from "lucide-react";
 
 import { usePaginatedQuery } from "@gc/convex";
 import { api } from "@gc/convex/api";
@@ -38,6 +32,7 @@ import {
 
 import type { CalendarSession } from "./session-check-ins";
 import { CalendarSources } from "../calendar-sources";
+import { PlanningNotifications } from "../planning-notifications";
 import {
   adjustSession,
   freeDayMinutes,
@@ -80,14 +75,21 @@ type Gesture = Placement & {
   readOnly: boolean;
 };
 
-export function DayView({ selectedDay }: { selectedDay: string }) {
+export function DayView({
+  selectedDay,
+  tasksOpen,
+  replanError,
+}: {
+  selectedDay: string;
+  tasksOpen: boolean;
+  replanError: Error | null;
+}) {
   const { data: settings } = useSuspenseQuery(
     convexQuery(api.planning.getSettings, {})
   );
   const timezone =
     settings?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const day = selectedDay;
-  const [tasksOpen, setTasksOpen] = useState(true);
   const [highlightedTaskId, setHighlightedTaskId] =
     useState<Id<"tasks"> | null>(null);
   const [drag, setDrag] = useState<Gesture | null>(null);
@@ -125,7 +127,6 @@ export function DayView({ selectedDay }: { selectedDay: string }) {
     convexQuery(api.planning.getDayPlan, {})
   );
   const planDay = useConvexMutation(api.planning.planDay);
-  const replan = useMutation({ mutationFn: planDay });
   const scheduleTask = useMutation({
     mutationFn: useConvexMutation(api.planning.scheduleTask),
   });
@@ -482,9 +483,6 @@ export function DayView({ selectedDay }: { selectedDay: string }) {
 
   return (
     <div className="bg-background flex h-full min-h-0 flex-col">
-      <ErrorSuspense>
-        <CalendarSources compact />
-      </ErrorSuspense>
       {dayEvents
         .filter((event) => event.allDayStart)
         .map((event) => (
@@ -498,35 +496,6 @@ export function DayView({ selectedDay }: { selectedDay: string }) {
             {event.sourceTitle && ` · ${event.sourceTitle}`}
           </Button>
         ))}
-      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1">
-        <Button
-          size="icon"
-          variant="ghost"
-          tooltip={
-            tasksOpen ? m.planning_hide_tasks() : m.planning_show_tasks()
-          }
-          aria-label={
-            tasksOpen ? m.planning_hide_tasks() : m.planning_show_tasks()
-          }
-          aria-expanded={tasksOpen}
-          aria-controls="day-task-panel"
-          onClick={() => setTasksOpen((open) => !open)}
-        >
-          {tasksOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={replan.isPending || save.isPending}
-          onClick={() =>
-            replan.mutate({ date: day, timezone, replanAll: true })
-          }
-        >
-          <RefreshCw
-            className={replan.isPending ? "animate-spin" : undefined}
-          />
-          {m.planning_replan_all()}
-        </Button>
-      </div>
       <div className="flex min-h-0 flex-1 max-md:flex-col">
         <div
           aria-hidden={!tasksOpen}
@@ -746,10 +715,7 @@ export function DayView({ selectedDay }: { selectedDay: string }) {
             <details
               className="max-h-1/2 shrink-0 overflow-auto border-t px-3 text-sm"
               open={
-                planningError ||
-                replan.error ||
-                scheduleTask.error ||
-                undo.error
+                planningError || replanError || scheduleTask.error || undo.error
                   ? true
                   : undefined
               }
@@ -769,7 +735,7 @@ export function DayView({ selectedDay }: { selectedDay: string }) {
                 {scheduleTask.error && (
                   <p role="alert">{scheduleTask.error.message}</p>
                 )}
-                {replan.error && <p role="alert">{replan.error.message}</p>}
+                {replanError && <p role="alert">{replanError.message}</p>}
                 {undo.error && <p role="alert">{undo.error.message}</p>}
                 {!!dayPlan &&
                   (!!dayPlan.changes.length ||
@@ -852,94 +818,6 @@ export function DayView({ selectedDay }: { selectedDay: string }) {
           </aside>
         </div>
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {dayJourneys.length > 0 && (
-            <details
-              className="max-h-60 shrink-0 overflow-auto border-b px-4 py-2"
-              open
-            >
-              <summary>{m.travel_agenda()}</summary>
-              {dayJourneys.map((j, index) => {
-                const visit = events.find(
-                  (e) => e.startAt === j.eventStartAt && e.title === j.title
-                );
-                const shared = visit
-                  ? sessions.filter(
-                      (s) =>
-                        s.locationRequirement?.trim() === j.destination &&
-                        locationWindows(s, events)?.some(
-                          (w) =>
-                            w.startAt ===
-                              visit.endAt + j.wrapUpMinutes * MINUTE &&
-                            s.startAt >= w.startAt &&
-                            s.endAt <= w.endAt
-                        )
-                    )
-                  : [];
-                return (
-                  <div
-                    key={index}
-                    className="space-y-1 border-t py-2 text-sm"
-                  >
-                    <Button
-                      variant="link"
-                      onClick={() =>
-                        editEvent(
-                          events.find(
-                            (e) =>
-                              e.startAt === j.eventStartAt &&
-                              e.title === j.title
-                          )
-                        )
-                      }
-                    >
-                      {j.title}
-                    </Button>
-                    <p>
-                      {j.origin || m.travel_unknown()} →{" "}
-                      {j.destination || m.travel_unknown()} ·{" "}
-                      {j.mode ?? m.travel_unknown()} · {clock(j.startAt)}–
-                      {clock(j.endAt)}
-                    </p>
-                    <p>
-                      {m.travel_route_summary({
-                        route:
-                          j.routeMinutes === undefined
-                            ? m.travel_unresolved()
-                            : j.routeMinutes,
-                        margin: Math.ceil(j.marginMinutes),
-                        arrival: j.arrivalMinutes,
-                        wrap: j.wrapUpMinutes,
-                      })}
-                    </p>
-                    {shared.length > 0 && (
-                      <p>
-                        {m.travel_shared()}{" "}
-                        {shared.map((s) => (
-                          <Button
-                            key={s._id}
-                            variant="link"
-                            onClick={() => openTask(s.taskId)}
-                          >
-                            {s.taskTitle}
-                          </Button>
-                        ))}
-                      </p>
-                    )}
-                    {(j.uncertainty || j.shortfallMinutes > 0) && (
-                      <p role="alert">
-                        {j.uncertainty}{" "}
-                        {j.shortfallMinutes > 0 &&
-                          m.travel_shortfall({
-                            minutes: Math.ceil(j.shortfallMinutes),
-                          })}{" "}
-                        {m.travel_options()}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </details>
-          )}
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             <div
               className="flex min-h-0 flex-1 flex-col"
@@ -1266,6 +1144,100 @@ export function DayView({ selectedDay }: { selectedDay: string }) {
           )}
         </section>
       </div>
+      <PlanningNotifications count={dayJourneys.length}>
+        <ErrorSuspense>
+          <CalendarSources compact />
+        </ErrorSuspense>
+        {dayJourneys.length > 0 && (
+          <section>
+            <h3 className="font-medium">{m.travel_agenda()}</h3>
+            {dayJourneys.map((j, index) => {
+              const visit = events.find(
+                (e) => e.startAt === j.eventStartAt && e.title === j.title
+              );
+              const shared = visit
+                ? sessions.filter(
+                    (s) =>
+                      s.locationRequirement?.trim() === j.destination &&
+                      locationWindows(s, events)?.some(
+                        (w) =>
+                          w.startAt ===
+                            visit.endAt + j.wrapUpMinutes * MINUTE &&
+                          s.startAt >= w.startAt &&
+                          s.endAt <= w.endAt
+                      )
+                  )
+                : [];
+              return (
+                <div
+                  key={index}
+                  className="space-y-1 border-t py-2 text-sm"
+                >
+                  <Button
+                    variant="link"
+                    onClick={() =>
+                      editEvent(
+                        events.find(
+                          (e) =>
+                            e.startAt === j.eventStartAt && e.title === j.title
+                        )
+                      )
+                    }
+                  >
+                    {j.title}
+                  </Button>
+                  <p>
+                    {j.origin || m.travel_unknown()} →{" "}
+                    {j.destination || m.travel_unknown()} ·{" "}
+                    {j.mode ?? m.travel_unknown()} · {clock(j.startAt)}–
+                    {clock(j.endAt)}
+                  </p>
+                  <p>
+                    {m.travel_route_summary({
+                      route:
+                        j.routeMinutes === undefined
+                          ? m.travel_unresolved()
+                          : j.routeMinutes,
+                      margin: Math.ceil(j.marginMinutes),
+                      arrival: j.arrivalMinutes,
+                      wrap: j.wrapUpMinutes,
+                    })}
+                  </p>
+                  {shared.length > 0 && (
+                    <p>
+                      {m.travel_shared()}{" "}
+                      {shared.map((s) => (
+                        <Button
+                          key={s._id}
+                          variant="link"
+                          onClick={() => openTask(s.taskId)}
+                        >
+                          {s.taskTitle}
+                        </Button>
+                      ))}
+                    </p>
+                  )}
+                  {(j.uncertainty || j.shortfallMinutes > 0) && (
+                    <p role="alert">
+                      {j.uncertainty}{" "}
+                      {j.shortfallMinutes > 0 &&
+                        m.travel_shortfall({
+                          minutes: Math.ceil(j.shortfallMinutes),
+                        })}{" "}
+                      {m.travel_options()}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        )}
+        {!dayJourneys.length && (
+          <p className="text-muted-foreground text-sm">
+            {m.planning_notifications_empty()}
+          </p>
+        )}
+      </PlanningNotifications>
       {drag?.moved && (
         <div
           className="bg-foreground text-background pointer-events-none fixed z-50 rounded px-3 py-2 text-xs"

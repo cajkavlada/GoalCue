@@ -128,6 +128,9 @@ test("Day, Week and Month share creation drawers and date controls that preserve
   const navigations = [];
   const render = featureRenderer("plan-view.tsx", "PlanView", {
     useEffect: () => {},
+    useState: (initial) => [initial, () => {}],
+    useConvexMutation: () => () => {},
+    useMutation: () => ({ isPending: false, error: null, mutate: () => {} }),
     getLocale: () => "en",
     planningRoute: { useSearch: () => ({ date: selectedDate }) },
     useNavigate: () => (args) => navigations.push(args),
@@ -155,6 +158,9 @@ test("Day, Week and Month share creation drawers and date controls that preserve
     ProjectsView: "ProjectsView",
     ChevronLeft: "ChevronLeft",
     ChevronRight: "ChevronRight",
+    PanelLeftClose: "PanelLeftClose",
+    PanelLeftOpen: "PanelLeftOpen",
+    RefreshCw: "RefreshCw",
     Plus: "Plus",
     CalendarRefresh: "CalendarRefresh",
   });
@@ -180,6 +186,29 @@ test("Day, Week and Month share creation drawers and date controls that preserve
       view === "day" ? "PlanningDatePicker" : "PlanningPeriodPicker";
     assert.equal(nodes.filter((node) => node.type === picker).length, 1);
     if (view === "day") {
+      assert.equal(
+        nodes.find((node) => node.type === "DayView").props.tasksOpen,
+        true
+      );
+      const sidebarToggle = nodes.find(
+        (node) => node.props["aria-controls"] === "day-task-panel"
+      );
+      const previous = nodes.find(
+        (node) => node.props["aria-label"] === "planning_previous"
+      );
+      const dateControls = nodes.find((node) =>
+        node.children.includes(previous)
+      );
+      assert.equal(dateControls.children[0], sidebarToggle);
+      const refresh = nodes.find((node) => node.type === "CalendarRefresh");
+      const actions = nodes.find(
+        (node) =>
+          featureNodes(node).includes(refresh) &&
+          node.children.some((child) =>
+            child?.children?.includes("planning_replan_all")
+          )
+      );
+      assert.ok(actions);
       const next = nodes.find(
         (node) => node.props["aria-label"] === "planning_next"
       );
@@ -774,6 +803,8 @@ test("Week headers share one scroll container with hours and remain above overla
     availabilityOn: () => ({ protected: [] }),
     Button: "Button",
     Select: "Select",
+    Badge: "Badge",
+    PlanningNotifications: "PlanningNotifications",
   });
   const root = render({
     day: "2026-12-07",
@@ -790,6 +821,19 @@ test("Week headers share one scroll container with hours and remain above overla
   assert.equal(headers.children[0].length, 7);
   assert.match(headers.props.className, /bg-background/);
   assert.equal(
+    featureNodes(headers).filter((node) => node.type === "Badge").length,
+    7
+  );
+  assert.equal(
+    featureNodes(headers).filter((node) => node.type === "p").length,
+    0
+  );
+  assert.ok(
+    !featureNodes(headers).some((node) =>
+      node.props.className?.includes("h-[4.75rem]")
+    )
+  );
+  assert.equal(
     nodes.filter((node) => node.props.className?.includes("relative isolate"))
       .length,
     7
@@ -799,6 +843,95 @@ test("Week headers share one scroll container with hours and remain above overla
       .length,
     0
   );
+});
+
+test("Planning notices open on mouse hover or activation and dismiss with Escape or outside interaction", () => {
+  const states = [];
+  const refs = [];
+  let stateIndex = 0;
+  let refIndex = 0;
+  let focused = 0;
+  let dismissOnLeave;
+  const listeners = new Map();
+  const render = featureRenderer(
+    "../planning-notifications.tsx",
+    "PlanningNotifications",
+    {
+      useState: (initial) => {
+        const index = stateIndex++;
+        if (index >= states.length) states[index] = initial;
+        return [
+          states[index],
+          (value) => {
+            states[index] = value;
+          },
+        ];
+      },
+      useRef: (initial) =>
+        refs[refIndex++] ?? (refs[refIndex - 1] = { current: initial }),
+      useId: () => "notices",
+      useEffect: (effect) => {
+        effect();
+      },
+      document: {
+        activeElement: null,
+        getElementById: () => "footer-slot",
+        addEventListener: (name, handler) => listeners.set(name, handler),
+        removeEventListener: (name) => listeners.delete(name),
+      },
+      createPortal: (content) => content,
+      setTimeout: (callback) => {
+        dismissOnLeave = callback;
+        return 1;
+      },
+      clearTimeout: () => {
+        dismissOnLeave = undefined;
+      },
+      Button: "Button",
+      Bell: "Bell",
+      X: "X",
+    }
+  );
+  const props = { count: 1, children: "Travel details" };
+  assert.equal(render(props), null);
+  stateIndex = refIndex = 0;
+  let root = render(props);
+  let nodes = featureNodes(root);
+  let trigger = nodes.find((node) => node.props["aria-haspopup"] === "dialog");
+  trigger.props.onPointerEnter({ pointerType: "touch" });
+  assert.equal(states[1], false);
+  trigger.props.onPointerEnter({ pointerType: "mouse" });
+  stateIndex = refIndex = 0;
+  root = render(props);
+  nodes = featureNodes(root);
+  assert.equal(
+    nodes.find((node) => node.props.role === "dialog").props.inert,
+    false
+  );
+  root.props.ref.current = { contains: () => false };
+  refs[1].current = { focus: () => focused++ };
+  root.props.onKeyDown({ key: "Escape" });
+  assert.equal(states[1], false);
+  assert.equal(focused, 1);
+  trigger.props.onClick();
+  stateIndex = refIndex = 0;
+  root = render(props);
+  assert.equal(
+    featureNodes(root).find((node) => node.props.role === "dialog").props[
+      "aria-hidden"
+    ],
+    false
+  );
+  listeners.get("pointerdown")({ target: "outside" });
+  assert.equal(states[1], false);
+  trigger.props.onPointerEnter({ pointerType: "mouse" });
+  root.props.onPointerLeave();
+  assert.equal(states[1], true);
+  root.props.onPointerEnter();
+  assert.equal(dismissOnLeave, undefined);
+  root.props.onPointerLeave();
+  dismissOnLeave();
+  assert.equal(states[1], false);
 });
 
 test("Work calendar clearing and deletion remove only owned source Events across all dates", async () => {

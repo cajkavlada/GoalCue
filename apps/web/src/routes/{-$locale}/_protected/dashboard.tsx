@@ -24,14 +24,20 @@ function RouteComponent() {
         <div className="flex min-h-0 flex-1 flex-col overflow-auto">
           <Outlet />
         </div>
-        <details className="shrink-0 border-t">
-          <summary className="cursor-pointer px-4 py-2">
-            {m.chat_title()}
-          </summary>
-          <ErrorSuspense>
-            <PlanningChat />
-          </ErrorSuspense>
-        </details>
+        <div className="relative shrink-0 border-t">
+          <details>
+            <summary className="cursor-pointer py-2 pl-4 pr-16">
+              {m.chat_title()}
+            </summary>
+            <ErrorSuspense>
+              <PlanningChat />
+            </ErrorSuspense>
+          </details>
+          <div
+            id="planning-notifications-slot"
+            className="pointer-events-none absolute inset-x-0 top-0 h-10"
+          />
+        </div>
       </div>
     </ErrorSuspense>
   );

@@ -8,7 +8,7 @@
 
 1. In Day view, add a future fixed Event `Demo clinic`, **10:00–11:00**, attendance **Physical**, location requirement `Clinic`.
 2. In its Journey fields enter origin `Home`, mode **Drive**, route **20 minutes**, travel margin **30%**, arrival **10 minutes**, wrap-up **5 minutes**. Save.
-3. Expand **Travel and buffers** in Day view.
+3. Hover over the **Planning notices** bell at the bottom right beside Planning chat, or activate it with a click/Enter. Review **Travel and buffers** in the panel that opens from the bottom. Move the pointer into the panel to inspect it; Escape, the close button, or an outside click dismisses it. The travel list no longer takes space above the calendar.
 
 **Look for:** Journey **09:24–09:50** (20 minutes + 6-minute margin), arrival **09:50–10:00**, Event **10:00–11:00**, wrap-up **11:00–11:05**. Automatic Sessions should avoid these reservations.
 
