@@ -195,6 +195,10 @@ export function PlanningTimeSettings() {
           weekStartsOn: settings.weekStartsOn ?? 1,
           restrictAvailability:
             settings.restrictAvailability ?? settings.weekly.length > 0,
+          recoveryWindowDays: settings.recoveryWindowDays,
+          dailyRecoveryMinutes: settings.dailyRecoveryMinutes,
+          reservePreferredMinutes: settings.reservePreferredMinutes,
+          reserveMinimumMinutes: settings.reserveMinimumMinutes,
           weekly: settings.weekly,
           protectedWeekly: settings.protectedWeekly,
           overrides: settings.overrides,

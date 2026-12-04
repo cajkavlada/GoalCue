@@ -16,9 +16,6 @@ Use a test account with no unrelated Tasks. Create a Task type and Priority clas
 
 Start with #224, #227, #228 and #232: these need no external account connection. #226 also has a manual routine example. #231 depends on #230 activation.
 
-Known obstacles found while preparing these guides:
-
-- **#223:** recovery/reserve controls exist, but the Settings submit payload omits their values. Defaults still work. The guide gives a default-based example and separate checks for the blocked options.
-- **#230:** provider activation and usage reporting exist as backend functions, but there is no AI configuration/usage screen. A developer must activate a connection before chat can work.
+**Known limitation (#230):** provider activation and usage reporting exist as backend functions, but there is no AI configuration/usage screen. A developer must activate a connection before chat can work.
 
 For each example, compare the actual result with **Look for**. If it differs, record the guide/step, chosen date, actual result and expected result. Avoid treating a displayed success message alone as proof: inspect the resulting Task, Event or Session too.

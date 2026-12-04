@@ -29,11 +29,7 @@ If reading simply moves and retains all 60 minutes, no leisure was lost: no Reco
 
 ## Free-time reserve and global settings
 
-**Current blocker:** Settings displays these fields but does not submit them. Change a value, save, reload: if it resets, this is the implementation gap, not a misunderstood option. See [Settings submit](../../apps/web/src/features/tasks/schedule-constraints.tsx#L194).
-
-After persistence is fixed, or a developer saves these through authenticated `planning.saveSettings`, try:
-
-1. Set preferred reserve **60**, protected minimum **30**, daily recovery cap **30**, recovery window **7**. Give one date 180 available minutes.
+1. In Settings → Planning time, set preferred reserve **60**, protected minimum **30**, daily recovery cap **30**, and recovery window **10**. Save, reload, and confirm all four values are retained. Give one date 180 available minutes.
 2. Add critical work needing 150 minutes. The planner may borrow 30 minutes of preferred reserve but must retain 30 unallocated minutes.
 3. On later roomy days, inspect recovery allocations: reserve recovery stays **unallocated time**, with no fake free-time Task.
 4. Displace reading too. Reserve and leisure recovery together must use at most 30 minutes per day.

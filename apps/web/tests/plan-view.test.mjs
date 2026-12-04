@@ -231,3 +231,83 @@ test("period pickers offer months or whole weeks and label both years", () => {
     );
   }
 });
+
+test("planning time settings submit and reload all recovery and reserve values", () => {
+  const jsx = (type, props) => ({ type, props });
+  const components = new Proxy({}, { get: (_, name) => name });
+  let state = [];
+  let cursor = 0;
+  let saved = {
+    timezone: "UTC",
+    weekly: [],
+    overrides: [],
+    protectedWeekly: [],
+    protectedDates: [],
+  };
+  const { PlanningTimeSettings } = load(
+    readFileSync(
+      new URL("../src/features/tasks/schedule-constraints.tsx", import.meta.url),
+      "utf8"
+    ),
+    {
+      react: {
+        useState: (initial) => {
+          const index = cursor++;
+          if (!(index in state)) state[index] = initial();
+          return [state[index], (value) => (state[index] = value)];
+        },
+      },
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "@convex-dev/react-query": {
+        convexQuery: (query) => query,
+        useConvexMutation: (mutation) => mutation,
+      },
+      "@tanstack/react-query": {
+        useSuspenseQuery: (query) => {
+          assert.equal(query, "getSettings");
+          return { data: saved };
+        },
+        useMutation: ({ mutationFn }) => ({
+          mutate: (args) => {
+            assert.equal(mutationFn, "saveSettings");
+            saved = JSON.parse(JSON.stringify(args));
+          },
+        }),
+      },
+      "@gc/convex/api": {
+        api: {
+          planning: { getSettings: "getSettings", saveSettings: "saveSettings" },
+        },
+      },
+      "@gc/i18n/messages": { m: new Proxy({}, { get: (_, name) => () => name }) },
+      "@gc/ui": components,
+      "@gc/validators": validators,
+    }
+  );
+
+  const render = () => {
+    cursor = 0;
+    return PlanningTimeSettings();
+  };
+  const field = (form, label) =>
+    nodes(form).find(
+      (node) => node.type === "label" && node.props.children?.[0] === label
+    ).props.children[1].props;
+  const edits = [
+    ["recovery_window", "recoveryWindowDays", 12],
+    ["recovery_cap", "dailyRecoveryMinutes", 0],
+    ["recovery_reserve_preferred", "reservePreferredMinutes", 75],
+    ["recovery_reserve_minimum", "reserveMinimumMinutes", 25],
+  ];
+  for (const [label, , value] of edits) {
+    field(render(), label).onChange({ target: { value: String(value) } });
+  }
+  render().props.onSubmit({ preventDefault() {} });
+
+  state = [];
+  const reloaded = render();
+  for (const [label, key, value] of edits) {
+    assert.equal(saved[key], value, key);
+    assert.equal(field(reloaded, label).value, value, label);
+  }
+});

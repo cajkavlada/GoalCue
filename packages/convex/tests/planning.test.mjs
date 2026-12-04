@@ -2434,6 +2434,25 @@ test("Availability inside a repeated hour includes both occurrences without allo
   assert.equal(crossing[0].endAt - crossing[0].startAt, 4 * 3600000);
 });
 
+test("saving planning settings persists all recovery and reserve values", async () => {
+  const { context } = database();
+  const alice = context("alice");
+  await planning.saveSettings._handler(alice, settings);
+
+  const recovery = {
+    recoveryWindowDays: 12,
+    dailyRecoveryMinutes: 0,
+    reservePreferredMinutes: 75,
+    reserveMinimumMinutes: 25,
+  };
+  await planning.saveSettings._handler(alice, { ...settings, ...recovery });
+
+  const reloaded = await planning.getSettings._handler(context("alice"), {});
+  for (const [key, value] of Object.entries(recovery)) {
+    assert.equal(reloaded[key], value, key);
+  }
+});
+
 test("Availability and Events persist per user; Event edits retain identity and deletes cannot be revived", async () => {
   const { context, db } = database();
   const alice = context("alice");
